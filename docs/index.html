@@ -11,85 +11,169 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <title>Post reminder</title>
 <style>
-  :root { color-scheme: dark; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #0b0b0f; color: #f3f3f5; font: 17px/1.4 -apple-system, system-ui, sans-serif; padding: calc(env(safe-area-inset-top) + 20px) 18px calc(env(safe-area-inset-bottom) + 28px); }
-  h1 { font-size: 28px; margin: 0 0 4px; }
-  .sub { color: #9a9aa6; margin: 0 0 20px; }
-  .card { background: #17171d; border-radius: 16px; padding: 16px; margin: 0 0 14px; }
-  .slot { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
-  .slot b { font-size: 20px; }
+  :root { color-scheme: dark; --o: #f28c1e; --g: #7fd48a; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: #0b0b0f; color: #f3f3f5; font: 17px/1.4 -apple-system, system-ui, sans-serif; padding: calc(env(safe-area-inset-top) + 20px) 18px calc(env(safe-area-inset-bottom) + 28px); overflow-x: hidden; }
+  h1 { font-size: 32px; letter-spacing: -.02em; margin: 0 0 2px; }
+  .sub { color: #9a9aa6; margin: 0 0 14px; }
+  .bar { height: 6px; border-radius: 3px; background: #1d1d25; margin: 0 0 20px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--o), var(--g)); border-radius: 3px; transition: width .5s cubic-bezier(.2, .8, .2, 1); }
+  .card { position: relative; background: #15151b; border: 1px solid #1f1f28; border-radius: 20px; padding: 18px; margin: 0 0 12px; transition: opacity .4s, transform .4s cubic-bezier(.2, .8, .2, 1), background .4s; }
+  .slot { display: flex; align-items: center; justify-content: space-between; }
+  .slot b { position: relative; font-size: 19px; letter-spacing: -.01em; }
+  .slot b::after { content: ""; position: absolute; left: -4px; right: -4px; top: 52%; height: 3px; border-radius: 2px; background: var(--g); transform: scaleX(0); transform-origin: left; transition: transform .45s cubic-bezier(.6, 0, .2, 1) .15s; }
   .slot span { color: #9a9aa6; font-size: 14px; }
-  .now { outline: 2px solid #f28c1e; }
-  label { display: flex; align-items: center; gap: 12px; padding: 9px 0; font-size: 18px; }
-  input[type=checkbox] { width: 26px; height: 26px; accent-color: #f28c1e; }
-  button { width: 100%; border: 0; border-radius: 14px; padding: 15px; font: 600 17px -apple-system, system-ui, sans-serif; background: #f28c1e; color: #111; margin-top: 8px; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; color: var(--g); font-weight: 600; transform: scale(0); opacity: 0; position: absolute; right: 18px; top: 18px; transition: transform .5s cubic-bezier(.2, 1.6, .4, 1) .35s, opacity .2s .35s; }
+  .badge svg { width: 20px; height: 20px; }
+  .now { border-color: var(--o); box-shadow: 0 0 0 1px var(--o), 0 10px 30px -12px rgba(242,140,30,.45); }
+  .items { overflow: hidden; max-height: 300px; margin-top: 10px; transition: max-height .5s cubic-bezier(.4, 0, .2, 1) .7s, margin .5s .7s, opacity .4s .7s; }
+  .card.done { background: #121217; box-shadow: none; }
+  .card.done .slot b { color: #8b8b96; }
+  .card.done .slot b::after { transform: scaleX(1); }
+  .card.done .slot span { opacity: 0; }
+  .card.done .badge { transform: scale(1); opacity: 1; }
+  .card.done .items { max-height: 0; margin-top: 0; opacity: 0; }
+  .card.done.open .items { max-height: 300px; margin-top: 10px; opacity: 1; transition-delay: 0s; }
+  .card.pop { animation: pop .5s cubic-bezier(.2, 1.4, .4, 1); }
+  @keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.035); } 100% { transform: scale(1); } }
+  label { display: flex; align-items: center; gap: 12px; padding: 9px 0; font-size: 18px; cursor: pointer; }
+  label input { position: absolute; opacity: 0; pointer-events: none; }
+  .box { flex: none; width: 28px; height: 28px; border-radius: 9px; border: 2px solid #4a4a56; display: grid; place-items: center; transition: background .2s, border-color .2s, transform .3s cubic-bezier(.2, 1.8, .4, 1); }
+  .box svg { width: 18px; height: 18px; stroke: #111; stroke-width: 3.4; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset .3s .08s; }
+  .name { position: relative; transition: color .3s; }
+  .name::after { content: ""; position: absolute; left: -2px; right: -2px; top: 54%; height: 2px; border-radius: 1px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform .35s cubic-bezier(.6, 0, .2, 1); }
+  input:checked ~ .box { background: var(--o); border-color: var(--o); transform: scale(1.12); }
+  input:checked ~ .box svg { stroke-dashoffset: 0; }
+  input:checked ~ .name { color: #77777f; }
+  input:checked ~ .name::after { transform: scaleX(1); }
+  .allset { text-align: center; font-weight: 700; font-size: 20px; color: var(--g); height: 0; opacity: 0; overflow: hidden; transition: height .5s, opacity .5s, margin .5s; }
+  .allset.show { height: 30px; opacity: 1; margin-bottom: 16px; }
+  #fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9; }
+  button { width: 100%; border: 0; border-radius: 14px; padding: 15px; font: 600 17px -apple-system, system-ui, sans-serif; background: var(--o); color: #111; margin-top: 8px; }
   button.quiet { background: #25252d; color: #f3f3f5; }
   .note { color: #9a9aa6; font-size: 14px; margin: 10px 0 0; }
   textarea { width: 100%; height: 110px; margin-top: 10px; background: #0b0b0f; color: #c9c9d2; border: 1px solid #33333d; border-radius: 10px; font: 12px ui-monospace, monospace; padding: 8px; }
-  .hide { display: none; }
-  .ok { color: #7fd48a; }
+  .hide { display: none !important; }
+  .foot { display: flex; align-items: center; justify-content: center; gap: 8px; color: #6f6f7a; font-size: 13px; margin: 22px 0 0; }
+  .foot i { width: 7px; height: 7px; border-radius: 50%; background: var(--g); }
+  .ok { color: var(--g); }
+  @media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; animation: none !important; transition-delay: 0s !important; } }
 </style>
 </head>
 <body>
+<canvas id="fx"></canvas>
 <h1>Post today</h1>
 <p class="sub" id="date"></p>
+<div class="bar"><i id="bar"></i></div>
+<div class="allset" id="allset">All posted today</div>
 <div id="slots"></div>
 
-<div class="card" id="setup">
+<div class="card hide" id="setup">
   <b id="state">Reminders are off</b>
   <p class="note hide" id="needHome">On iPhone, notifications only work from the Home Screen: in Safari tap Share, then "Add to Home Screen", and open this from there.</p>
   <button id="on">Turn on reminders</button>
-  <div class="hide" id="code">
-    <p class="note">One-time step: copy this code and send it to your Mac (paste it to Claude). It tells the sender which phone to notify.</p>
-    <textarea id="sub" readonly></textarea>
-    <button class="quiet" id="copy">Copy code</button>
-  </div>
+</div>
+<p class="foot hide" id="foot"><i></i>Reminders on</p>
+<div class="card hide" id="code">
+  <p class="note" style="margin-top:0">Setup code for a new phone: copy it and send it to your Mac.</p>
+  <textarea id="sub" readonly></textarea>
+  <button class="quiet" id="copy">Copy code</button>
 </div>
 
 <script src="config.js"></script>
 <script>
 const R = window.REMINDER, $ = (id) => document.getElementById(id);
-const day = new Date().toLocaleDateString("en-CA"), key = "posted-" + day;
-let done = JSON.parse(localStorage.getItem(key) || "{}");
-for (const k of Object.keys(localStorage)) if (k.startsWith("posted-") && k !== key) localStorage.removeItem(k);   // only today is kept
-$("date").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+const ORD = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth"];
+const today = () => new Date().toLocaleDateString("en-CA");
+let day, key, done;
 const label = (h) => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric" });
-function draw() {
-  const hour = new Date().getHours(), current = [...R.hours].reverse().find((h) => h <= hour);
-  $("slots").innerHTML = R.hours.map((h, i) => {
-    const n = R.apps.filter((a) => done[h + "|" + a]).length;
-    return `<div class="card${h === current ? " now" : ""}"><div class="slot"><b>${label(h)}</b><span>${n === R.apps.length ? '<span class="ok">all posted</span>' : `post ${i + 1} of ${R.hours.length}`}</span></div>` +
-      R.apps.map((a) => `<label><input type="checkbox" data-k="${h}|${a}"${done[h + "|" + a] ? " checked" : ""}>${a}</label>`).join("") + `</div>`;
-  }).join("");
+const CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+/** Today's list from scratch. Runs when the app opens and again when the date changes (the list starts empty every day). */
+function build() {
+  day = today(); key = "posted-" + day; done = JSON.parse(localStorage.getItem(key) || "{}");
+  for (const k of Object.keys(localStorage)) if (k.startsWith("posted-") && k !== key) localStorage.removeItem(k);
+  $("date").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  $("slots").innerHTML = R.hours.map((h, i) => `<div class="card" data-h="${h}"><div class="slot"><b>${i === R.hours.length - 1 ? "Last" : ORD[i]} post · ${label(h)}</b><span></span></div>` +
+    `<div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Posted</div><div class="items">` +
+    R.apps.map((a) => `<label><input type="checkbox" data-k="${h}|${a}"${done[h + "|" + a] ? " checked" : ""}><span class="box">${CHECK}</span><span class="name">${a}</span></label>`).join("") + `</div></div>`).join("");
+  refresh(false);
 }
-$("slots").addEventListener("change", (e) => { const k = e.target.dataset.k; if (!k) return; if (e.target.checked) done[k] = 1; else delete done[k]; localStorage.setItem(key, JSON.stringify(done)); draw(); });
-draw();
+/** Brings every card, the bar and the highlight in line with what is ticked. `live` is true after a tap: that is when things animate. */
+function refresh(live, tapped) {
+  const hour = new Date().getHours(), current = [...R.hours].reverse().find((h) => h <= hour);
+  let total = 0;
+  for (const card of document.querySelectorAll(".card[data-h]")) {
+    const h = Number(card.dataset.h), n = R.apps.filter((a) => done[h + "|" + a]).length, all = n === R.apps.length, was = card.classList.contains("done");
+    total += n;
+    card.querySelector(".slot span").textContent = n ? `${n} of ${R.apps.length}` : "";
+    card.classList.toggle("now", h === current && !all);
+    card.classList.toggle("done", all);
+    if (!all) card.classList.remove("open");
+    if (live && all && !was && card === tapped) { card.classList.remove("pop"); void card.offsetWidth; card.classList.add("pop"); burst(card, 46); }
+  }
+  const max = R.hours.length * R.apps.length;
+  $("bar").style.width = (100 * total) / max + "%";
+  const every = total === max, shown = $("allset").classList.contains("show");
+  $("allset").classList.toggle("show", every);
+  if (live && every && !shown) setTimeout(() => burst(null, 170), 650);
+}
+$("slots").addEventListener("change", (e) => {
+  const k = e.target.dataset.k; if (!k) return;
+  if (e.target.checked) done[k] = 1; else delete done[k];
+  localStorage.setItem(key, JSON.stringify(done)); refresh(true, e.target.closest(".card"));
+});
+$("slots").addEventListener("click", (e) => { const card = e.target.closest(".card.done"); if (card && !e.target.closest("label")) card.classList.toggle("open"); });   // tap a crossed-off card to see it again
+/** Confetti: from a card when its last box is ticked, from the top of the screen when the whole day is done. */
+function burst(card, count) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const c = $("fx"), g = c.getContext("2d"), dpr = window.devicePixelRatio || 1, W = innerWidth, H = innerHeight;
+  c.width = W * dpr; c.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const r = card ? card.getBoundingClientRect() : null, colors = ["#f28c1e", "#7fd48a", "#ffffff", "#ffd27a", "#58b6ff"];
+  const parts = Array.from({ length: count }, () => {
+    const a = card ? -Math.PI / 2 + (Math.random() - 0.5) * 2.2 : Math.PI / 2 + (Math.random() - 0.5) * 1.2, v = card ? 5 + Math.random() * 8 : 3 + Math.random() * 7;
+    return { x: card ? r.left + r.width * (0.15 + Math.random() * 0.7) : Math.random() * W, y: card ? r.top + r.height / 2 : -10, vx: Math.cos(a) * v, vy: Math.sin(a) * v, s: 5 + Math.random() * 6, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.5, col: colors[Math.floor(Math.random() * colors.length)] };
+  });
+  const t0 = performance.now(), life = card ? 1300 : 2600;
+  (function frame(t) {
+    const k = (t - t0) / life; g.clearRect(0, 0, W, H);
+    if (k >= 1) return;
+    for (const p of parts) { p.vy += 0.32; p.vx *= 0.985; p.x += p.vx; p.y += p.vy; p.rot += p.vr; g.save(); g.globalAlpha = Math.max(0, 1 - k * k); g.translate(p.x, p.y); g.rotate(p.rot); g.fillStyle = p.col; g.fillRect(-p.s / 2, -p.s / 3, p.s, p.s * 0.66); g.restore(); }
+    requestAnimationFrame(frame);
+  })(t0);
+}
+build();
+// a new day: the app is often left open on the phone, so look again whenever it comes back to the front and once a minute
+const tick = () => { if (today() !== day) build(); else refresh(false); };
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+addEventListener("pageshow", tick); setInterval(tick, 60000);
 
 const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
 const standalone = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
 const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent);
+/** What the bottom of the page shows: nothing but a small "Reminders on" once this phone is signed up; the button until then. */
 async function show() {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    $("state").textContent = "Reminders need the Home Screen app"; $("needHome").classList.remove("hide"); $("on").classList.add("hide"); return null;
+    $("setup").classList.remove("hide"); $("state").textContent = "Reminders need the Home Screen app"; $("needHome").classList.remove("hide"); $("on").classList.add("hide"); return null;
   }
-  if (iphone && !standalone) $("needHome").classList.remove("hide");
   const reg = await navigator.serviceWorker.register("sw.js");
   const sub = await reg.pushManager.getSubscription();
-  if (sub) { $("state").innerHTML = '<span class="ok">Reminders are on</span>'; $("on").textContent = "Show my code again"; }
+  $("setup").classList.toggle("hide", !!sub); $("foot").classList.toggle("hide", !sub);
+  if (!sub && iphone && !standalone) $("needHome").classList.remove("hide");
   return { reg, sub };
 }
 let ready = show();
 $("on").addEventListener("click", async () => {
   try {
     const r = await ready; if (!r) return;
-    let sub = r.sub;
-    if (!sub) {
-      if ((await Notification.requestPermission()) !== "granted") { $("state").textContent = "Notifications were not allowed"; return; }
-      sub = await r.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(R.publicKey) });
-    }
-    $("sub").value = JSON.stringify(sub); $("code").classList.remove("hide"); ready = show();
+    if ((await Notification.requestPermission()) !== "granted") { $("state").textContent = "Notifications were not allowed"; return; }
+    const sub = await r.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(R.publicKey) });
+    $("sub").value = JSON.stringify(sub); $("code").classList.remove("hide"); ready = show();   // a phone that has just signed up sees its code once
   } catch (e) { $("state").textContent = "Couldn't turn on: " + (e && e.message ? e.message : e); }
+});
+// the code is only needed when setting up a phone: it stays hidden, and tapping "Reminders on" shows or hides it
+$("foot").addEventListener("click", async () => {
+  const r = await ready; if (!r || !r.sub) return;
+  $("sub").value = JSON.stringify(r.sub); $("code").classList.toggle("hide");
 });
 $("copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText($("sub").value); $("copy").textContent = "Copied"; } catch { $("sub").select(); $("copy").textContent = "Select all and copy"; }

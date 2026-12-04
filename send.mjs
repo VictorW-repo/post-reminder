@@ -20,8 +20,14 @@ let subs; try { subs = [].concat(JSON.parse(PUSH_SUBSCRIPTIONS)); } catch { cons
 if (!force && cfg.jitterMinutes) { const wait = Math.floor(Math.random() * cfg.jitterMinutes * 60); console.log(`Waiting ${Math.round(wait / 60)} min.`); await new Promise((r) => setTimeout(r, wait * 1000)); }
 
 webpush.setVapidDetails(VAPID_SUBJECT || "https://example.com", VAPID_PUBLIC, VAPID_PRIVATE);
-const n = slot < 0 ? "test" : `${slot + 1} of ${cfg.hours.length}`;
-const payload = JSON.stringify({ title: `Time to post (${n})`, body: cfg.apps.join(" · "), tag: `post-${slot}` });
+// what the notification says: which post of the day it is and the part of the day, then the apps
+const ORD = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth"];
+const at = slot < 0 ? hour : cfg.hours[slot], part = at < 11 ? "Morning" : at < 14 ? "Midday" : at < 17 ? "Afternoon" : at < 20 ? "Evening" : "Night";
+const which = slot < 0 ? "Test" : slot === cfg.hours.length - 1 ? "Last" : ORD[slot] ?? `Post ${slot + 1}`;
+const title = slot < 0 ? "Test: time to post" : `${which} post of the day`;
+const body = `${part} round${slot < 0 ? "" : `, ${slot + 1} of ${cfg.hours.length}`}. ${cfg.apps.join(" · ")}`;
+const payload = JSON.stringify({ title, body, tag: `post-${slot}` });
+console.log(`${title} | ${body}`);
 let failed = 0;
 for (const s of subs) {
   try { const r = await webpush.sendNotification(s, payload, { TTL: 3 * 3600, urgency: "high" }); console.log("sent:", r.statusCode); }
