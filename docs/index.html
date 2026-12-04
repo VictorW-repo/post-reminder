@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Post">
+<meta name="theme-color" content="#0b0b0f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Post reminder</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0b0f; color: #f3f3f5; font: 17px/1.4 -apple-system, system-ui, sans-serif; padding: calc(env(safe-area-inset-top) + 20px) 18px calc(env(safe-area-inset-bottom) + 28px); }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  .sub { color: #9a9aa6; margin: 0 0 20px; }
+  .card { background: #17171d; border-radius: 16px; padding: 16px; margin: 0 0 14px; }
+  .slot { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+  .slot b { font-size: 20px; }
+  .slot span { color: #9a9aa6; font-size: 14px; }
+  .now { outline: 2px solid #f28c1e; }
+  label { display: flex; align-items: center; gap: 12px; padding: 9px 0; font-size: 18px; }
+  input[type=checkbox] { width: 26px; height: 26px; accent-color: #f28c1e; }
+  button { width: 100%; border: 0; border-radius: 14px; padding: 15px; font: 600 17px -apple-system, system-ui, sans-serif; background: #f28c1e; color: #111; margin-top: 8px; }
+  button.quiet { background: #25252d; color: #f3f3f5; }
+  .note { color: #9a9aa6; font-size: 14px; margin: 10px 0 0; }
+  textarea { width: 100%; height: 110px; margin-top: 10px; background: #0b0b0f; color: #c9c9d2; border: 1px solid #33333d; border-radius: 10px; font: 12px ui-monospace, monospace; padding: 8px; }
+  .hide { display: none; }
+  .ok { color: #7fd48a; }
+</style>
+</head>
+<body>
+<h1>Post today</h1>
+<p class="sub" id="date"></p>
+<div id="slots"></div>
+
+<div class="card" id="setup">
+  <b id="state">Reminders are off</b>
+  <p class="note hide" id="needHome">On iPhone, notifications only work from the Home Screen: in Safari tap Share, then "Add to Home Screen", and open this from there.</p>
+  <button id="on">Turn on reminders</button>
+  <div class="hide" id="code">
+    <p class="note">One-time step: copy this code and send it to your Mac (paste it to Claude). It tells the sender which phone to notify.</p>
+    <textarea id="sub" readonly></textarea>
+    <button class="quiet" id="copy">Copy code</button>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script>
+const R = window.REMINDER, $ = (id) => document.getElementById(id);
+const day = new Date().toLocaleDateString("en-CA"), key = "posted-" + day;
+let done = JSON.parse(localStorage.getItem(key) || "{}");
+for (const k of Object.keys(localStorage)) if (k.startsWith("posted-") && k !== key) localStorage.removeItem(k);   // only today is kept
+$("date").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+const label = (h) => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric" });
+function draw() {
+  const hour = new Date().getHours(), current = [...R.hours].reverse().find((h) => h <= hour);
+  $("slots").innerHTML = R.hours.map((h, i) => {
+    const n = R.apps.filter((a) => done[h + "|" + a]).length;
+    return `<div class="card${h === current ? " now" : ""}"><div class="slot"><b>${label(h)}</b><span>${n === R.apps.length ? '<span class="ok">all posted</span>' : `post ${i + 1} of ${R.hours.length}`}</span></div>` +
+      R.apps.map((a) => `<label><input type="checkbox" data-k="${h}|${a}"${done[h + "|" + a] ? " checked" : ""}>${a}</label>`).join("") + `</div>`;
+  }).join("");
+}
+$("slots").addEventListener("change", (e) => { const k = e.target.dataset.k; if (!k) return; if (e.target.checked) done[k] = 1; else delete done[k]; localStorage.setItem(key, JSON.stringify(done)); draw(); });
+draw();
+
+const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+const standalone = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent);
+async function show() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    $("state").textContent = "Reminders need the Home Screen app"; $("needHome").classList.remove("hide"); $("on").classList.add("hide"); return null;
+  }
+  if (iphone && !standalone) $("needHome").classList.remove("hide");
+  const reg = await navigator.serviceWorker.register("sw.js");
+  const sub = await reg.pushManager.getSubscription();
+  if (sub) { $("state").innerHTML = '<span class="ok">Reminders are on</span>'; $("on").textContent = "Show my code again"; }
+  return { reg, sub };
+}
+let ready = show();
+$("on").addEventListener("click", async () => {
+  try {
+    const r = await ready; if (!r) return;
+    let sub = r.sub;
+    if (!sub) {
+      if ((await Notification.requestPermission()) !== "granted") { $("state").textContent = "Notifications were not allowed"; return; }
+      sub = await r.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(R.publicKey) });
+    }
+    $("sub").value = JSON.stringify(sub); $("code").classList.remove("hide"); ready = show();
+  } catch (e) { $("state").textContent = "Couldn't turn on: " + (e && e.message ? e.message : e); }
+});
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("sub").value); $("copy").textContent = "Copied"; } catch { $("sub").select(); $("copy").textContent = "Select all and copy"; }
+});
+</script>
+</body>
+</html>

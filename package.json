@@ -1,0 +1,8 @@
+{
+  "name": "post-reminder",
+  "private": true,
+  "type": "module",
+  "description": "Five reminders a day to post, as notifications from a Home Screen web app",
+  "scripts": { "send": "node send.mjs" },
+  "dependencies": { "web-push": "^3.6.7" }
+}

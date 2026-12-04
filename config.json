@@ -1,0 +1,6 @@
+{
+  "timezone": "America/New_York",
+  "hours": [9, 12, 15, 18, 21],
+  "jitterMinutes": 20,
+  "apps": ["Break the Loop", "Snug", "PunchIQ"]
+}
