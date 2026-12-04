@@ -80,8 +80,23 @@
   <button class="quiet" id="copy">Copy code</button>
 </div>
 
-<script src="config.js"></script>
 <script>
+// Which copy of the app this is. publish.sh stamps the same value into version.json; when the two differ, the phone is
+// showing an old saved copy and the page loads the new one by itself (iPhones keep Home Screen apps in memory for days).
+window.BUILD = "20261204-163158";
+document.write('<script src="config.js?v=' + window.BUILD + '"><\/script>');
+</script>
+<script>
+async function fresh() {
+  try {
+    const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
+    const v = (await r.json()).build;
+    if (v && v !== window.BUILD && sessionStorage.getItem("tried") !== v) { sessionStorage.setItem("tried", v); location.replace(location.pathname + "?v=" + encodeURIComponent(v)); }
+  } catch { /* offline: keep what we have */ }
+}
+fresh();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) fresh(); });
+addEventListener("pageshow", fresh);
 const R = window.REMINDER, $ = (id) => document.getElementById(id);
 const ORD = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth"];
 const today = () => new Date().toLocaleDateString("en-CA");
