@@ -18,20 +18,20 @@
   /* Two looks, picked with the button at the top right and remembered on this phone. */
   :root, [data-theme="dark"] {
     color-scheme: dark;
-    --bg: #09090c; --card: #15151a; --card-done: #0f0f13; --line: #23232b; --text: #f5f5f7; --muted: #8b8b97; --faint: #5d5d68;
-    --accent: #ff8a2a; --accent-ink: #1a0f04; --good: #3ddc84; --late: #ff5a52; --track: #1c1c23; --field: #0d0d11;
-    --glow: rgba(255, 138, 42, .42); --late-glow: rgba(255, 90, 82, .45); --shadow: none;
+    --bg: #0b0b0f; --bg2: #15151d; --card: #17171d; --card-done: #111116; --line: #25252e; --text: #f4f4f6; --muted: #9292a0; --faint: #62626e;
+    --accent: #ff9240; --accent-ink: #1d1105; --good: #4fd992; --late: #ff9c8f; --late-bg: rgba(255, 120, 105, .14); --track: #1e1e26; --field: #0e0e12;
+    --glow: rgba(255, 146, 64, .30); --shadow: 0 1px 0 rgba(255, 255, 255, .03) inset;
   }
   [data-theme="light"] {
     color-scheme: light;
-    --bg: #f3f3f6; --card: #ffffff; --card-done: #f8f8fa; --line: #e4e4ea; --text: #101014; --muted: #6b6b76; --faint: #a3a3ad;
-    --accent: #f26a0f; --accent-ink: #ffffff; --good: #16a34a; --late: #e0362c; --track: #e3e3e9; --field: #f6f6f9;
-    --glow: rgba(242, 106, 15, .28); --late-glow: rgba(224, 54, 44, .26); --shadow: 0 1px 2px rgba(16, 16, 20, .05), 0 8px 24px -14px rgba(16, 16, 20, .18);
+    --bg: #f2f2f6; --bg2: #fbfbfd; --card: #ffffff; --card-done: #f7f7fa; --line: #e6e6ec; --text: #121217; --muted: #6c6c78; --faint: #a6a6b1;
+    --accent: #f47a1f; --accent-ink: #ffffff; --good: #1ea85a; --late: #c2493f; --late-bg: #fdeceb; --track: #e4e4ea; --field: #f6f6f9;
+    --glow: rgba(244, 122, 31, .22); --shadow: 0 1px 2px rgba(18, 18, 23, .04), 0 10px 26px -16px rgba(18, 18, 23, .2);
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html { background: var(--bg); }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.4 -apple-system, system-ui, sans-serif; padding: calc(env(safe-area-inset-top) + 20px) 18px calc(env(safe-area-inset-bottom) + 28px); overflow-x: hidden; transition: background .3s, color .3s; }
-  .notch { position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: #09090c; z-index: 8; }   /* the clock stays readable in the light look */
+  body { margin: 0; min-height: 100vh; background: radial-gradient(120% 60% at 50% 0%, var(--bg2), var(--bg) 70%) fixed, var(--bg); color: var(--text); font: 17px/1.4 -apple-system, system-ui, sans-serif; padding: calc(env(safe-area-inset-top) + 20px) 18px calc(env(safe-area-inset-bottom) + 28px); overflow-x: hidden; transition: background .3s, color .3s; }
+  .notch { position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: #0b0b0f; z-index: 8; }   /* the clock stays readable in the light look */
   .head { display: flex; align-items: flex-start; justify-content: space-between; }
   h1 { font-size: 32px; letter-spacing: -.02em; margin: 0 0 2px; }
   .sub { color: var(--muted); margin: 0 0 14px; }
@@ -39,26 +39,29 @@
   .theme svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .5s cubic-bezier(.2, 1.4, .4, 1); }
   .theme:active svg { transform: rotate(60deg) scale(.9); }
   [data-theme="dark"] .theme .sun, [data-theme="light"] .theme .moon { display: none; }
-  .bar { height: 6px; border-radius: 3px; background: var(--track); margin: 0 0 20px; overflow: hidden; }
+  .bar { height: 6px; border-radius: 3px; background: var(--track); margin: 0 0 6px; overflow: hidden; }
+  .count { color: var(--faint); font-size: 13px; text-align: right; margin: 0 0 16px; }
   .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--good)); border-radius: 3px; transition: width .5s cubic-bezier(.2, .8, .2, 1); }
   .card { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 18px; margin: 0 0 12px; box-shadow: var(--shadow); transition: opacity .4s, transform .4s cubic-bezier(.2, .8, .2, 1), background .3s, border-color .3s, box-shadow .3s; }
-  .slot { display: flex; align-items: center; justify-content: space-between; }
+  .slot { display: flex; align-items: center; justify-content: space-between; cursor: pointer; }
+  .right { display: flex; align-items: center; gap: 8px; }
+  .pill { display: none; font-style: normal; font-size: 12px; font-weight: 600; color: var(--late); background: var(--late-bg); padding: 3px 9px; border-radius: 999px; }
+  .late .pill { display: inline-block; }
+  .future:not(.open) { opacity: .62; }
   .slot b { position: relative; font-size: 19px; letter-spacing: -.01em; }
   .slot b::after { content: ""; position: absolute; left: -4px; right: -4px; top: 52%; height: 3px; border-radius: 2px; background: var(--good); transform: scaleX(0); transform-origin: left; transition: transform .45s cubic-bezier(.6, 0, .2, 1) .15s; }
   .slot span { color: var(--muted); font-size: 14px; }
+  .right { transition: opacity .3s; }
   .badge { display: inline-flex; align-items: center; gap: 6px; color: var(--good); font-weight: 600; transform: scale(0); opacity: 0; position: absolute; right: 18px; top: 18px; transition: transform .5s cubic-bezier(.2, 1.6, .4, 1) .35s, opacity .2s .35s; }
   .badge svg { width: 20px; height: 20px; }
-  .now { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 12px 30px -12px var(--glow); }
-  .late { border-color: var(--late); box-shadow: 0 0 0 1px var(--late), 0 12px 30px -12px var(--late-glow); }
-  .late .slot span { color: var(--late); font-weight: 600; }
-  .items { overflow: hidden; max-height: 400px; margin-top: 10px; transition: max-height .5s cubic-bezier(.4, 0, .2, 1) .7s, margin .5s .7s, opacity .4s .7s; }
+  .now { border-color: var(--accent); box-shadow: 0 14px 34px -16px var(--glow); }
+  .items { overflow: hidden; max-height: 0; margin-top: 0; opacity: 0; transition: max-height .45s cubic-bezier(.4, 0, .2, 1), margin .45s, opacity .35s; }
+  .open .items { max-height: 420px; margin-top: 10px; opacity: 1; }
   .card.done { background: var(--card-done); box-shadow: none; }
   .card.done .slot b { color: var(--muted); }
   .card.done .slot b::after { transform: scaleX(1); }
-  .card.done .slot span { opacity: 0; }
+  .card.done .right { opacity: 0; }
   .card.done .badge { transform: scale(1); opacity: 1; }
-  .card.done .items { max-height: 0; margin-top: 0; opacity: 0; }
-  .card.done.open .items { max-height: 400px; margin-top: 10px; opacity: 1; transition-delay: 0s; }
   .card.pop { animation: pop .5s cubic-bezier(.2, 1.4, .4, 1); }
   @keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.035); } 100% { transform: scale(1); } }
   label { display: flex; align-items: center; gap: 12px; padding: 9px 0; font-size: 18px; cursor: pointer; }
@@ -96,6 +99,7 @@
   </button>
 </div>
 <div class="bar"><i id="bar"></i></div>
+<p class="count" id="count"></p>
 <div class="allset" id="allset">All posted today</div>
 <div id="slots"></div>
 
@@ -114,7 +118,7 @@
 <script>
 // Which copy of the app this is. publish.sh stamps the same value into version.json; when the two differ, the phone is
 // showing an old saved copy and the page loads the new one by itself (iPhones keep Home Screen apps in memory for days).
-window.BUILD = "20261204-164434";
+window.BUILD = "20261204-164659";
 document.write('<script src="config.js?v=' + window.BUILD + '"><\/script>');
 </script>
 <script>
@@ -146,28 +150,37 @@ function build() {
   day = today(); key = "posted-" + day; done = JSON.parse(localStorage.getItem(key) || "{}");
   for (const k of Object.keys(localStorage)) if (k.startsWith("posted-") && k !== key) localStorage.removeItem(k);
   $("date").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
-  $("slots").innerHTML = R.hours.map((h, i) => `<div class="card" data-h="${h}"><div class="slot"><b>${i === R.hours.length - 1 ? "Last" : ORD[i]} post · ${label(h)}</b><span></span></div>` +
+  $("slots").innerHTML = R.hours.map((h, i) => `<div class="card" data-h="${h}"><div class="slot"><b>${i === R.hours.length - 1 ? "Last" : ORD[i]} post · ${label(h)}</b><div class="right"><em class="pill">late</em><span></span></div></div>` +
     `<div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Posted</div><div class="items">` +
     R.apps.map((a) => `<label><input type="checkbox" data-k="${h}|${a}"${done[h + "|" + a] ? " checked" : ""}><span class="box">${CHECK}</span><span class="name">${a}</span></label>`).join("") + `</div></div>`).join("");
-  keep(key, done); refresh(false);
+  shownRound = undefined; keep(key, done); refresh(false);
 }
-/** Brings every card, the bar and the highlight in line with what is ticked. `live` is true after a tap: that is when things animate. */
+/** Brings every card, the bar and the highlight in line with what is ticked. `live` is true after a tap: that is when things animate.
+ *  Only the round that is on now is open; the others are one line each (tap a line to open or fold it). */
+let shownRound;
 function refresh(live, tapped) {
-  const hour = new Date().getHours(), now = hour * 60 + new Date().getMinutes(), current = [...R.hours].reverse().find((h) => h <= hour);
+  const hour = new Date().getHours(), now = hour * 60 + new Date().getMinutes();
+  const current = R.hours[Math.max(0, R.hours.filter((h) => h <= hour).length - 1)], moved = current !== shownRound;
+  shownRound = current;
   let total = 0;
   for (const card of document.querySelectorAll(".card[data-h]")) {
     const h = Number(card.dataset.h), n = R.apps.filter((a) => done[h + "|" + a]).length, all = n === R.apps.length, was = card.classList.contains("done");
     total += n;
-    const late = !all && now >= h * 60 + (R.nagMinutes || 30);       // half an hour past its time and not all ticked
-    card.classList.toggle("late", late);
-    card.querySelector(".slot span").textContent = late ? `late · ${n} of ${R.apps.length}` : n ? `${n} of ${R.apps.length}` : "";
+    const future = h > hour && h !== current;
+    card.classList.toggle("late", !all && now >= h * 60 + (R.nagMinutes || 30));   // half an hour past its time and not all ticked
+    card.classList.toggle("future", future && !all);
     card.classList.toggle("now", h === current && !all);
     card.classList.toggle("done", all);
-    if (!all) card.classList.remove("open");
-    if (live && all && !was && card === tapped) { card.classList.remove("pop"); void card.offsetWidth; card.classList.add("pop"); burst(card, 46); }
+    card.querySelector(".slot span").textContent = future && !n ? "later" : `${n} of ${R.apps.length}`;
+    if (moved) card.classList.toggle("open", h === current && !all);              // a new round has come up: it opens, the rest fold
+    if (live && all && !was && card === tapped) {
+      card.classList.remove("pop"); void card.offsetWidth; card.classList.add("pop"); burst(card, 46);
+      setTimeout(() => card.classList.remove("open"), 1000);                      // crossed off, then folded away
+    }
   }
   const max = R.hours.length * R.apps.length;
   $("bar").style.width = (100 * total) / max + "%";
+  $("count").textContent = total ? `${total} of ${max} posted` : "";
   const every = total === max, shown = $("allset").classList.contains("show");
   $("allset").classList.toggle("show", every);
   if (live && every && !shown) setTimeout(() => burst(null, 170), 650);
@@ -177,7 +190,7 @@ $("slots").addEventListener("change", (e) => {
   if (e.target.checked) done[k] = 1; else delete done[k];
   localStorage.setItem(key, JSON.stringify(done)); keep(key, done); refresh(true, e.target.closest(".card"));
 });
-$("slots").addEventListener("click", (e) => { const card = e.target.closest(".card.done"); if (card && !e.target.closest("label")) card.classList.toggle("open"); });   // tap a crossed-off card to see it again
+$("slots").addEventListener("click", (e) => { const head = e.target.closest(".slot, .badge"); if (head) head.closest(".card").classList.toggle("open"); });
 /** Confetti: from a card when its last box is ticked, from the top of the screen when the whole day is done. */
 function burst(card, count) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -198,7 +211,7 @@ function burst(card, count) {
 }
 build();
 // light and dark
-const paint = () => document.querySelector('meta[name="theme-color"]').setAttribute("content", document.documentElement.dataset.theme === "light" ? "#f3f3f6" : "#09090c");
+const paint = () => document.querySelector('meta[name="theme-color"]').setAttribute("content", document.documentElement.dataset.theme === "light" ? "#fbfbfd" : "#0b0b0f");
 paint();
 $("theme").addEventListener("click", () => { const t = document.documentElement.dataset.theme === "light" ? "dark" : "light"; document.documentElement.dataset.theme = t; localStorage.setItem("theme", t); paint(); });
 // a new day: the app is often left open on the phone, so look again whenever it comes back to the front and once a minute
