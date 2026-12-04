@@ -6,12 +6,26 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(fetch(e.request, { cache: "no-store" }).catch(() => fetch(e.request)));
 });
+// What is ticked today, as the page last saved it (a worker can't read the page's own storage, so the page copies it here).
+const saved = (key) => new Promise((res) => {
+  const r = indexedDB.open("post-reminder", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("kv");
+  r.onerror = () => res(undefined);
+  r.onsuccess = () => { try { const q = r.result.transaction("kv").objectStore("kv").get(key); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); } catch { res(undefined); } };
+});
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : "" }; }
-  e.waitUntil(self.registration.showNotification(d.title || "Time to post", {
-    body: d.body || "", icon: "icon-192.png", badge: "icon-192.png", tag: d.tag || "post", data: { url: "./" }
-  }));
+  const show = (title, body) => self.registration.showNotification(title, { body, icon: "icon-192.png", badge: "icon-192.png", tag: d.tag || "post", renotify: true, data: { url: "./" } });
+  if (d.kind !== "check") return e.waitUntil(show(d.title || "Time to post", d.body || ""));
+  // the follow-up: heavy when something for that round is still unticked, a short "done" when nothing is
+  e.waitUntil((async () => {
+    const done = (await saved("posted-" + new Date().toLocaleDateString("en-CA"))) || {};
+    const missing = (d.apps || []).filter((a) => !done[d.hour + "|" + a]);
+    if (!missing.length) return show(`${d.which} done`, `All ${d.apps.length} posted. Nice.`);
+    const all = missing.length === d.apps.length;
+    return show(`STILL NOT POSTED: ${String(d.which).toLowerCase()}`, `${d.minutes} minutes gone and ${all ? "nothing is" : `${missing.length} still aren't`} ticked. ${missing.join(" · ")}. Post now.`);
+  })());
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

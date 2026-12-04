@@ -4,14 +4,15 @@ on:
     - cron: "5 * * * *"      # every hour; send.mjs sends only in the reminder hours of config.json
   workflow_dispatch:
     inputs:
-      force:
-        description: "Send a test notification now"
-        type: boolean
-        default: true
+      what:
+        description: "Send a test now: the reminder, or the 30-minute follow-up"
+        type: choice
+        options: [reminder, follow-up]
+        default: reminder
 jobs:
   send:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,7 +20,7 @@ jobs:
       - run: npm ci
       - run: node send.mjs
         env:
-          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force && '1' || '0' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && (inputs.what == 'follow-up' && 'check' || '1') || '0' }}
           VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
           VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
           VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}

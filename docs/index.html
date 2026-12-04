@@ -26,6 +26,8 @@
   .badge { display: inline-flex; align-items: center; gap: 6px; color: var(--g); font-weight: 600; transform: scale(0); opacity: 0; position: absolute; right: 18px; top: 18px; transition: transform .5s cubic-bezier(.2, 1.6, .4, 1) .35s, opacity .2s .35s; }
   .badge svg { width: 20px; height: 20px; }
   .now { border-color: var(--o); box-shadow: 0 0 0 1px var(--o), 0 10px 30px -12px rgba(242,140,30,.45); }
+  .late { border-color: #e5484d; box-shadow: 0 0 0 1px #e5484d, 0 10px 30px -12px rgba(229,72,77,.5); }
+  .late .slot span { color: #ff6b70; font-weight: 600; }
   .items { overflow: hidden; max-height: 300px; margin-top: 10px; transition: max-height .5s cubic-bezier(.4, 0, .2, 1) .7s, margin .5s .7s, opacity .4s .7s; }
   .card.done { background: #121217; box-shadow: none; }
   .card.done .slot b { color: #8b8b96; }
@@ -83,7 +85,7 @@
 <script>
 // Which copy of the app this is. publish.sh stamps the same value into version.json; when the two differ, the phone is
 // showing an old saved copy and the page loads the new one by itself (iPhones keep Home Screen apps in memory for days).
-window.BUILD = "20261204-163430";
+window.BUILD = "20261204-164024";
 document.write('<script src="config.js?v=' + window.BUILD + '"><\/script>');
 </script>
 <script>
@@ -103,6 +105,13 @@ const today = () => new Date().toLocaleDateString("en-CA");
 let day, key, done;
 const label = (h) => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric" });
 const CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+// the notification worker reads the ticks from here to decide whether the 30-minute follow-up is a heavy one
+const keep = (k, v) => new Promise((res) => {
+  const r = indexedDB.open("post-reminder", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("kv");
+  r.onerror = () => res();
+  r.onsuccess = () => { try { const t = r.result.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = () => res(); t.onerror = () => res(); } catch { res(); } };
+});
 /** Today's list from scratch. Runs when the app opens and again when the date changes (the list starts empty every day). */
 function build() {
   day = today(); key = "posted-" + day; done = JSON.parse(localStorage.getItem(key) || "{}");
@@ -111,16 +120,18 @@ function build() {
   $("slots").innerHTML = R.hours.map((h, i) => `<div class="card" data-h="${h}"><div class="slot"><b>${i === R.hours.length - 1 ? "Last" : ORD[i]} post · ${label(h)}</b><span></span></div>` +
     `<div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Posted</div><div class="items">` +
     R.apps.map((a) => `<label><input type="checkbox" data-k="${h}|${a}"${done[h + "|" + a] ? " checked" : ""}><span class="box">${CHECK}</span><span class="name">${a}</span></label>`).join("") + `</div></div>`).join("");
-  refresh(false);
+  keep(key, done); refresh(false);
 }
 /** Brings every card, the bar and the highlight in line with what is ticked. `live` is true after a tap: that is when things animate. */
 function refresh(live, tapped) {
-  const hour = new Date().getHours(), current = [...R.hours].reverse().find((h) => h <= hour);
+  const hour = new Date().getHours(), now = hour * 60 + new Date().getMinutes(), current = [...R.hours].reverse().find((h) => h <= hour);
   let total = 0;
   for (const card of document.querySelectorAll(".card[data-h]")) {
     const h = Number(card.dataset.h), n = R.apps.filter((a) => done[h + "|" + a]).length, all = n === R.apps.length, was = card.classList.contains("done");
     total += n;
-    card.querySelector(".slot span").textContent = n ? `${n} of ${R.apps.length}` : "";
+    const late = !all && now >= h * 60 + (R.nagMinutes || 30);       // half an hour past its time and not all ticked
+    card.classList.toggle("late", late);
+    card.querySelector(".slot span").textContent = late ? `late · ${n} of ${R.apps.length}` : n ? `${n} of ${R.apps.length}` : "";
     card.classList.toggle("now", h === current && !all);
     card.classList.toggle("done", all);
     if (!all) card.classList.remove("open");
@@ -135,7 +146,7 @@ function refresh(live, tapped) {
 $("slots").addEventListener("change", (e) => {
   const k = e.target.dataset.k; if (!k) return;
   if (e.target.checked) done[k] = 1; else delete done[k];
-  localStorage.setItem(key, JSON.stringify(done)); refresh(true, e.target.closest(".card"));
+  localStorage.setItem(key, JSON.stringify(done)); keep(key, done); refresh(true, e.target.closest(".card"));
 });
 $("slots").addEventListener("click", (e) => { const card = e.target.closest(".card.done"); if (card && !e.target.closest("label")) card.classList.toggle("open"); });   // tap a crossed-off card to see it again
 /** Confetti: from a card when its last box is ticked, from the top of the screen when the whole day is done. */
