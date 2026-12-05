@@ -1,7 +1,9 @@
 name: Remind
 on:
   schedule:
-    - cron: "2-59/5 * * * *"   # every 5 minutes. GitHub skips many of these, so send.mjs keeps a record and catches up
+    - cron: "2-59/5 * * * *"   # every 5 minutes, as a backup: GitHub starts few of these (none in 100 minutes on 2026-12-05).
+                               # What keeps the reminders going is one run that waits and replaces itself; a backup run that
+                               # finds it waiting ends at once, and one that finds it gone takes over.
   workflow_dispatch:
     inputs:
       what:
@@ -31,7 +33,7 @@ jobs:
         env:
           FORCE: ${{ github.event_name == 'workflow_dispatch' && (inputs.what == 'follow-up' && 'check' || inputs.what == 'reminder' && '1' || '0') || '0' }}
           GITHUB_TOKEN: ${{ github.token }}
-          STAY: ${{ inputs.stay || '50' }}
+          STAY: ${{ inputs.stay || vars.STAY || '50' }}      # the STAY variable is 720 while GitHub's own timer cannot be trusted: one run then carries day and night
           LIFE: ${{ inputs.life }}
           VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
           VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}

@@ -84,6 +84,10 @@
   .hide { display: none !important; }
   .foot { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--faint); font-size: 13px; margin: 22px 0 0; }
   .foot i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
+  .foot.down i { background: var(--late); }
+  .warn { border-color: var(--late); background: var(--late-bg); box-shadow: none; }
+  .warn .note { color: var(--text); margin-top: 6px; }
+  .warn a { color: inherit; font-weight: 600; }
   .ok { color: var(--good); }
   @media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; animation: none !important; transition-delay: 0s !important; } }
 </style>
@@ -101,6 +105,10 @@
 <div class="bar"><i id="bar"></i></div>
 <p class="count" id="count"></p>
 <div class="allset" id="allset">All posted today</div>
+<div class="card warn hide" id="stopped">
+  <b>Reminders have stopped</b>
+  <p class="note">The sender is not running, so no notifications are going out. To start it again, <a id="runLink" href="#">open this page</a>, tap "Run workflow", then the green button.</p>
+</div>
 <div id="slots"></div>
 
 <div class="card hide" id="setup">
@@ -108,7 +116,7 @@
   <p class="note hide" id="needHome">On iPhone, notifications only work from the Home Screen: in Safari tap Share, then "Add to Home Screen", and open this from there.</p>
   <button id="on">Turn on reminders</button>
 </div>
-<p class="foot hide" id="foot"><i></i>Reminders on</p>
+<p class="foot hide" id="foot"><i></i><span id="footText">Reminders on</span></p>
 <div class="card hide" id="code">
   <p class="note" style="margin-top:0">Setup code for a new phone: copy it and send it to your Mac.</p>
   <textarea id="sub" readonly></textarea>
@@ -118,7 +126,7 @@
 <script>
 // Which copy of the app this is. publish.sh stamps the same value into version.json; when the two differ, the phone is
 // showing an old saved copy and the page loads the new one by itself (iPhones keep Home Screen apps in memory for days).
-window.BUILD = "20261205-092025";
+window.BUILD = "20261205-110548";
 document.write('<script src="config.js?v=' + window.BUILD + '"><\/script>');
 </script>
 <script>
@@ -234,6 +242,34 @@ async function show() {
   return { reg, sub };
 }
 let ready = show();
+/** Is the sender alive? Its record (state.json on the repository's "state" branch) names the run that is waiting and what
+ *  for: "lease.until" is two minutes after the next notification's time. Stopped means: no wait on the record, one that ran
+ *  out a quarter of an hour ago, or a waiting run that GitHub says has ended. When one run hands over to the next the
+ *  record is in between for a few seconds, so "stopped" is only believed when a second look 20 seconds later agrees. */
+let checked = 0;
+async function health(force) {
+  if (!R.repo || (!force && Date.now() - checked < 4 * 60000)) return;
+  try {
+    const r = await ready; if (!force && !(r && r.sub)) return;       // only a phone that has reminders on
+    checked = Date.now();
+    const gh = "https://api.github.com/repos/" + R.repo;
+    const read = async () => { const x = await fetch(gh + "/contents/state.json?ref=state&t=" + Date.now(), { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }); if (!x.ok) throw new Error(x.status); return x.json(); };
+    const stopped = async (L) => {
+      if (!L || !(Number(L.until) > Date.now() - 15 * 60000)) return true;
+      if (L.free || !/^\d+$/.test(String(L.run))) return false;
+      const x = await fetch(gh + "/actions/runs/" + L.run, { cache: "no-store" }); if (!x.ok) return false;
+      return (await x.json()).status === "completed";
+    };
+    let L = (await read()).lease, dead = await stopped(L);
+    if (dead) { await new Promise((res) => setTimeout(res, 20000)); L = (await read()).lease; dead = await stopped(L); }
+    const next = L ? Number(L.until) - 120000 : 0;
+    $("stopped").classList.toggle("hide", !dead); $("foot").classList.toggle("down", dead); $("runLink").href = "https://github.com/" + R.repo + "/actions/workflows/remind.yml";
+    $("footText").textContent = dead ? "Reminders on, but the sender has stopped" : next > Date.now() ? "Reminders on · next at " + new Date(next).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Reminders on";
+  } catch { /* offline, or GitHub won't say: show nothing new */ }
+}
+health();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) health(); });
+setInterval(health, 5 * 60000);
 $("on").addEventListener("click", async () => {
   try {
     const r = await ready; if (!r) return;

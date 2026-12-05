@@ -130,6 +130,18 @@ async function successor() {
   return r.ok;
 }
 
+// after a hand-over: has the fresh run put its own name on the wait? (looks for 4 minutes)
+async function taken() {
+  if (DRY && process.env.RELAUNCH !== "real") return true;
+  for (let i = 0; i < 24; i++) { await sleep(10000); const L = (await load()).s.lease; if (L && L.run !== me && !L.free) return true; }
+  return false;
+}
+// is the run that holds the wait still going? null when GitHub can't say: its wait is then trusted until it runs out
+async function alive(run) {
+  if (!/^\d+$/.test(String(run))) return null;
+  try { const r = await api(`actions/runs/${run}`); return r.ok ? (await r.json()).status !== "completed" : null; } catch { return null; }
+}
+
 const me = process.env.GITHUB_RUN_ID || `local-${process.pid}`;
 let ok = true;
 for (;;) {
@@ -163,14 +175,17 @@ for (;;) {
   const away = nx.at - t.min, label = hhmm(nx.at % 1440);
   if (away > STAY) { console.log(`${hhmm(t.min)}: next is at ${label}, more than ${STAY} min away. Leaving it to a later run.`); break; }
   const L = st.s.lease;
-  if (L && L.run !== me && L.until > now()) { console.log(`${hhmm(t.min)}: run ${L.run} is already waiting for ${label}.`); break; }
+  if (L && L.run !== me && !L.free && L.until > now() && (await alive(L.run)) !== false) { console.log(`${hhmm(t.min)}: run ${L.run} is already waiting for ${label}.`); break; }
+  const until = Math.round(now() + away * 60000 + 120000);      // the wait is this run's until then; if it dies, another takes over
   const left = LIFE - (Date.now() - BORN) / 60000;      // minutes this run may still live
   const tight = away + (cfg.nagMinutes || 0) + 10 > left;      // it cannot see this one and its follow-up through
   if (tight && left <= 12) {                            // out of time: hand the wait to a fresh run
-    if (await successor()) { st.s.lease = null; await save(st, `${hhmm(t.min)} run ${me} hands over to a fresh run`); console.log(`${hhmm(t.min)}: handed over to a fresh run.`); break; }
-    await sleep(60000); continue;
+    // the wait stays on the record (the app reads it to know the sender is alive) but is marked free to take
+    st.s.lease = { run: me, until, free: true };
+    if (!(await save(st, `${hhmm(t.min)} run ${me} hands over to a fresh run`))) continue;
+    if ((await successor()) && (await taken())) { console.log(`${hhmm(t.min)}: handed over to a fresh run.`); break; }
+    console.error("The fresh run has not taken over: trying again."); await sleep(DRY ? 0 : 30000); continue;
   }
-  const until = Math.round(now() + away * 60000 + 120000);      // the wait is this run's until then; if it dies, another takes over
   if (!L || L.run !== me || Math.abs(L.until - until) > 90000) {
     st.s.lease = { run: me, until };
     if (!(await save(st, `${hhmm(t.min)} run ${me} waits for ${label}`))) continue;
