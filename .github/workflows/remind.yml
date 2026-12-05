@@ -9,13 +9,19 @@ on:
         type: choice
         options: [run, reminder, follow-up]
         default: run
+      stay:
+        description: "Minutes a run waits for the next notification (50 unless GitHub's own timer is not starting runs)"
+        default: "50"
+      life:
+        description: "Minutes before a waiting run hands over to a fresh one (leave empty)"
+        default: ""
 permissions:
   contents: write              # the record of what was sent today is state.json on the "state" branch
   actions: write               # once a day the run switches this timer "on" again, so GitHub's 60-day idle rule never stops it
 jobs:
   send:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,6 +31,8 @@ jobs:
         env:
           FORCE: ${{ github.event_name == 'workflow_dispatch' && (inputs.what == 'follow-up' && 'check' || inputs.what == 'reminder' && '1' || '0') || '0' }}
           GITHUB_TOKEN: ${{ github.token }}
+          STAY: ${{ inputs.stay || '50' }}
+          LIFE: ${{ inputs.life }}
           VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
           VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
           VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}

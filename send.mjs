@@ -15,11 +15,14 @@
 // and for the record GITHUB_TOKEN + GITHUB_REPOSITORY (the workflow gives both).
 import { readFileSync } from "node:fs";
 import webpush from "web-push";
-import { due, upcoming, MAX_TRIES } from "./plan.mjs";
+import { due, upcoming, jitter, MAX_TRIES } from "./plan.mjs";
 
 const cfg = JSON.parse(readFileSync(new URL("./config.json", import.meta.url), "utf8"));
 const STAY = Number(process.env.STAY ?? 50);     // minutes a run will wait for the next notification
 const BRANCH = process.env.STATE_BRANCH || "state";
+// GitHub stops a job after 6 hours. A run that would have to wait past LIFE minutes of its own age starts a fresh run
+// in its place first (the same STAY) and ends. With the usual STAY of 50 that never happens.
+const LIFE = Number(process.env.LIFE || 320), BORN = Date.now();
 // For tests only: NOW="2026-12-05T08:30:00-05:00" starts the clock there and makes every wait pass at once;
 // DRY=ok|fail|gone sends nothing and pretends the phones answered that way.
 const DRY = process.env.DRY || "";
@@ -65,8 +68,8 @@ function payload(slot, kind) {
 }
 
 // the time in config.timezone: the date, and minutes since midnight
-function clock() {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: cfg.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(new Date(now())).map((x) => [x.type, x.value]));
+function clock(at = now()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: cfg.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(new Date(at)).map((x) => [x.type, x.value]));
   return { day: `${p.year}-${p.month}-${p.day}`, min: Number(p.hour) * 60 + Number(p.minute) + Number(p.second) / 60 };
 }
 const hhmm = (m) => `${Math.floor(m / 60)}:${String(Math.floor(m % 60)).padStart(2, "0")}`;
@@ -118,6 +121,15 @@ async function save(st, message) {      // false: another run changed the record
 // GitHub switches a repository's timers off after 60 days without activity. Switching this one "on" again each day resets that.
 const keepAlive = async () => { try { const r = await api("actions/workflows/remind.yml/enable", { method: "PUT" }); console.log(`Timer kept on: ${r.status}`); } catch (e) { console.error(`Timer keep-on failed: ${e.message}`); } };
 
+// starts a fresh run of this workflow with the same STAY; true if GitHub took the request
+async function successor() {
+  if (DRY && process.env.RELAUNCH !== "real") { console.log("(dry: a fresh run would be started here)"); return true; }
+  const repo = await (await api("")).json();
+  const r = await api("actions/workflows/remind.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: repo.default_branch || "main", inputs: { what: "run", stay: String(STAY) } }) });
+  if (!r.ok) console.error(`Could not start a fresh run: ${r.status} ${(await r.text()).slice(0, 200)}`);
+  return r.ok;
+}
+
 const me = process.env.GITHUB_RUN_ID || `local-${process.pid}`;
 let ok = true;
 for (;;) {
@@ -146,17 +158,26 @@ for (;;) {
     continue;
   }
 
-  const nx = upcoming(cfg, t.day, sent, t.min);
-  if (!nx) { console.log(`${hhmm(t.min)}: nothing left to send today.`); break; }
-  if (nx.at - t.min > STAY) { console.log(`${hhmm(t.min)}: next is at ${hhmm(nx.at)}, more than ${STAY} min away. Leaving it to a later run.`); break; }
+  // what comes next: something later today, or tomorrow's first reminder (counted in minutes from today's midnight)
+  const nx = upcoming(cfg, t.day, sent, t.min) ?? { at: 1440 + cfg.hours[0] * 60 + jitter(cfg, clock(now() + 86400000).day, 0) };
+  const away = nx.at - t.min, label = hhmm(nx.at % 1440);
+  if (away > STAY) { console.log(`${hhmm(t.min)}: next is at ${label}, more than ${STAY} min away. Leaving it to a later run.`); break; }
   const L = st.s.lease;
-  if (L && L.run !== me && L.until > now()) { console.log(`${hhmm(t.min)}: run ${L.run} is already waiting for ${hhmm(nx.at)}.`); break; }
-  const ms = (nx.at - t.min) * 60000;
-  if (!L || L.run !== me || L.until < now() + ms) {
-    st.s.lease = { run: me, until: Math.round(now() + ms + 120000) };
-    if (!(await save(st, `${hhmm(t.min)} run ${me} waits for ${hhmm(nx.at)}`))) continue;
+  if (L && L.run !== me && L.until > now()) { console.log(`${hhmm(t.min)}: run ${L.run} is already waiting for ${label}.`); break; }
+  const left = LIFE - (Date.now() - BORN) / 60000;      // minutes this run may still live
+  const tight = away + (cfg.nagMinutes || 0) + 10 > left;      // it cannot see this one and its follow-up through
+  if (tight && left <= 12) {                            // out of time: hand the wait to a fresh run
+    if (await successor()) { st.s.lease = null; await save(st, `${hhmm(t.min)} run ${me} hands over to a fresh run`); console.log(`${hhmm(t.min)}: handed over to a fresh run.`); break; }
+    await sleep(60000); continue;
   }
-  console.log(`${hhmm(t.min)}: waiting ${Math.ceil(ms / 60000)} min for ${hhmm(nx.at)}.`);
-  await wait(ms + 300);
+  const until = Math.round(now() + away * 60000 + 120000);      // the wait is this run's until then; if it dies, another takes over
+  if (!L || L.run !== me || Math.abs(L.until - until) > 90000) {
+    st.s.lease = { run: me, until };
+    if (!(await save(st, `${hhmm(t.min)} run ${me} waits for ${label}`))) continue;
+    console.log(`${hhmm(t.min)}: waiting ${Math.ceil(away)} min for ${label}.`);
+  }
+  // wait in steps of half an hour at most and look at the clock again each time (a clock change in the night, a run near
+  // the end of its life), and never past the point where this run has to hand over
+  await wait(Math.min(away, 30, tight ? left - 10 : Infinity) * 60000 + 300);
 }
 process.exit(ok ? 0 : 1);
