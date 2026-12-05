@@ -1,18 +1,20 @@
 name: Remind
 on:
   schedule:
-    - cron: "5 * * * *"      # every hour; send.mjs sends only in the reminder hours of config.json
+    - cron: "2-59/5 * * * *"   # every 5 minutes. GitHub skips many of these, so send.mjs keeps a record and catches up
   workflow_dispatch:
     inputs:
       what:
-        description: "Send a test now: the reminder, or the 30-minute follow-up"
+        description: "run = send whatever is due now. reminder / follow-up = send a test now"
         type: choice
-        options: [reminder, follow-up]
-        default: reminder
+        options: [run, reminder, follow-up]
+        default: run
+permissions:
+  contents: write              # the record of what was sent today is state.json on the "state" branch
 jobs:
   send:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,7 +22,8 @@ jobs:
       - run: npm ci
       - run: node send.mjs
         env:
-          FORCE: ${{ github.event_name == 'workflow_dispatch' && (inputs.what == 'follow-up' && 'check' || '1') || '0' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && (inputs.what == 'follow-up' && 'check' || inputs.what == 'reminder' && '1' || '0') || '0' }}
+          GITHUB_TOKEN: ${{ github.token }}
           VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
           VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
           VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
