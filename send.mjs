@@ -19,17 +19,25 @@ import { due, upcoming, MAX_TRIES } from "./plan.mjs";
 
 const cfg = JSON.parse(readFileSync(new URL("./config.json", import.meta.url), "utf8"));
 const STAY = Number(process.env.STAY ?? 50);     // minutes a run will wait for the next notification
+const BRANCH = process.env.STATE_BRANCH || "state";
+// For tests only: NOW="2026-12-05T08:30:00-05:00" starts the clock there and makes every wait pass at once;
+// DRY=ok|fail|gone sends nothing and pretends the phones answered that way.
+const DRY = process.env.DRY || "";
+let skew = process.env.NOW ? Date.parse(process.env.NOW) - Date.now() : 0;
+const now = () => Date.now() + skew;
 const mode = process.env.FORCE === "1" ? "test" : process.env.FORCE === "check" ? "check" : "";
 
 const { VAPID_PUBLIC, VAPID_PRIVATE, VAPID_SUBJECT, PUSH_SUBSCRIPTIONS, GITHUB_TOKEN, GITHUB_REPOSITORY } = process.env;
 if (!PUSH_SUBSCRIPTIONS) { console.log("No phone has turned reminders on yet (PUSH_SUBSCRIPTIONS is empty). Nothing sent."); process.exit(0); }
-if (!VAPID_PUBLIC || !VAPID_PRIVATE) { console.error("Missing VAPID_PUBLIC or VAPID_PRIVATE."); process.exit(1); }
+if (!DRY && (!VAPID_PUBLIC || !VAPID_PRIVATE)) { console.error("Missing VAPID_PUBLIC or VAPID_PRIVATE."); process.exit(1); }
 let subs; try { subs = [].concat(JSON.parse(PUSH_SUBSCRIPTIONS)); } catch { console.error("PUSH_SUBSCRIPTIONS is not JSON."); process.exit(1); }
-webpush.setVapidDetails(VAPID_SUBJECT || "https://example.com", VAPID_PUBLIC, VAPID_PRIVATE);
+if (!DRY) webpush.setVapidDetails(VAPID_SUBJECT || "https://example.com", VAPID_PUBLIC, VAPID_PRIVATE);
 const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
+const wait = (ms) => process.env.NOW ? void (skew += Math.max(0, ms)) : sleep(ms);      // the wait for a notification's time
 
 // true if at least one phone took it; "gone" if every phone has dropped its subscription (trying again cannot help)
 async function push(payload) {
+  if (DRY) { console.log(`(dry: ${DRY})`); return DRY === "ok" ? true : DRY === "gone" ? "gone" : false; }
   let sent = 0, gone = 0;
   for (const s of subs) {
     for (let i = 0; i < 3; i++) {
@@ -53,12 +61,12 @@ function payload(slot, kind) {
   // The follow-up. The sender can't see which boxes are ticked (they live on the phone), so it always sends this and the
   // app on the phone decides what to show: a heavy reminder naming what is still unticked, or a short "all posted".
   // (An iPhone has to show something for every push it gets.) title/body are for a phone running an older copy of the app.
-  return { kind: "check", hour: at, which, apps: cfg.apps, minutes: cfg.nagMinutes, tag: `post-${slot}`, title: `Did you post? ${which}`, body: `${cfg.nagMinutes} minutes gone. Tick them off: ${cfg.apps.join(" · ")}` };
+  return { kind: "check", hour: at, which, apps: cfg.apps, minutes: cfg.nagMinutes, tag: `post-${slot}-check`, replaces: `post-${slot}`, title: `Did you post? ${which}`, body: `${cfg.nagMinutes} minutes gone. Tick them off: ${cfg.apps.join(" · ")}` };
 }
 
 // the time in config.timezone: the date, and minutes since midnight
 function clock() {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: cfg.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: cfg.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(new Date(now())).map((x) => [x.type, x.value]));
   return { day: `${p.year}-${p.month}-${p.day}`, min: Number(p.hour) * 60 + Number(p.minute) + Number(p.second) / 60 };
 }
 const hhmm = (m) => `${Math.floor(m / 60)}:${String(Math.floor(m % 60)).padStart(2, "0")}`;
@@ -71,27 +79,53 @@ if (mode) {      // a test: send now, leave the record alone
 
 // the day's record, on the "state" branch of this repository
 if (!GITHUB_TOKEN || !GITHUB_REPOSITORY) { console.error("Missing GITHUB_TOKEN or GITHUB_REPOSITORY (the record of what was sent lives in the repository)."); process.exit(1); }
-const api = (path, init = {}) => fetch(`https://api.github.com/repos/${GITHUB_REPOSITORY}/${path}`, { ...init, headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } });
+// GitHub's API now and then answers 5xx or drops the connection: try a few times before giving up on the run
+async function api(path, init = {}) {
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${GITHUB_REPOSITORY}${path ? "/" + path : ""}`, { ...init, headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } });
+      if (r.status < 500 || i >= 4) return r;
+      console.error(`GitHub answered ${r.status} for ${path.split("?")[0]}, trying again`);
+    } catch (e) { if (i >= 4) throw e; console.error(`GitHub: ${e.message}, trying again`); }
+    await sleep(3000 * (i + 1));
+  }
+}
 async function load() {
-  const r = await api(`contents/state.json?ref=state&t=${Date.now()}`);
+  const r = await api(`contents/state.json?ref=${BRANCH}&t=${Date.now()}`);
   if (r.status === 404) return { sha: null, s: {} };
   if (!r.ok) throw new Error(`reading the record: ${r.status}`);
   const j = await r.json();
-  return { sha: j.sha, s: JSON.parse(Buffer.from(j.content, "base64").toString("utf8")) };
+  let s = {}; try { s = JSON.parse(Buffer.from(j.content, "base64").toString("utf8")) || {}; } catch { console.error("The record was not readable: starting it again."); }
+  return { sha: j.sha, s };
 }
+let conflicts = 0;
 async function save(st, message) {      // false: another run changed the record first, so read it again
-  const r = await api("contents/state.json", { method: "PUT", body: JSON.stringify({ message, branch: "state", content: Buffer.from(JSON.stringify(st.s, null, 1) + "\n").toString("base64"), ...(st.sha ? { sha: st.sha } : {}) }) });
-  if (r.status === 409 || r.status === 422) return false;
+  const put = () => api("contents/state.json", { method: "PUT", body: JSON.stringify({ message, branch: BRANCH, content: Buffer.from(JSON.stringify(st.s, null, 1) + "\n").toString("base64"), ...(st.sha ? { sha: st.sha } : {}) }) });
+  let r = await put();
+  if (r.status === 404) {               // the branch is gone: make it again from the main branch
+    const repo = await (await api("")).json(), head = await (await api(`git/ref/heads/${repo.default_branch}`)).json();
+    if (!head.object) throw new Error(`the "${BRANCH}" branch is missing and could not be made again`);
+    await api("git/refs", { method: "POST", body: JSON.stringify({ ref: `refs/heads/${BRANCH}`, sha: head.object.sha }) });
+    console.log(`Made the "${BRANCH}" branch again.`); st.sha = null; r = await put();
+  }
+  if (r.status === 409 || r.status === 422) {
+    if (++conflicts > 25) throw new Error(`writing the record: ${r.status} every time, ${(await r.text()).slice(0, 200)}`);
+    await sleep(1000 + Math.random() * 1500); return false;
+  }
   if (!r.ok) throw new Error(`writing the record: ${r.status} ${(await r.text()).slice(0, 200)}`);
   st.sha = (await r.json()).content.sha; return true;
 }
+// GitHub switches a repository's timers off after 60 days without activity. Switching this one "on" again each day resets that.
+const keepAlive = async () => { try { const r = await api("actions/workflows/remind.yml/enable", { method: "PUT" }); console.log(`Timer kept on: ${r.status}`); } catch (e) { console.error(`Timer keep-on failed: ${e.message}`); } };
 
 const me = process.env.GITHUB_RUN_ID || `local-${process.pid}`;
 let ok = true;
 for (;;) {
   const st = await load(), t = clock();
   if (st.s.day !== t.day) st.s = { day: t.day, sent: {} };
-  const sent = st.s.sent ??= {};
+  if (st.s.keptOn !== t.day && !DRY) { await keepAlive(); st.s.keptOn = t.day; if (!(await save(st, `${hhmm(t.min)} timer kept on`))) continue; }
+  if (!st.s.sent || typeof st.s.sent !== "object") st.s.sent = {};
+  const sent = st.s.sent;
 
   const e = due(cfg, t.day, sent, t.min);
   if (e) {
@@ -106,7 +140,8 @@ for (;;) {
       sent[e.key] = res === "gone" ? { at: null, tries: MAX_TRIES, why: "the phone dropped its subscription" } : { at: null, tries: tries + 1 };
       await save(st, `${hhmm(t.min)} not delivered: ${what}`);
       if (res === "gone") console.error("Every phone has dropped its subscription: open the app and turn reminders on again.");
-      break;      // a later run tries again (up to MAX_TRIES)
+      if (res === "gone") break;
+      await sleep(DRY ? 0 : 60000);      // the phones' service did not answer: try again in a minute (up to MAX_TRIES)
     }
     continue;
   }
@@ -115,13 +150,13 @@ for (;;) {
   if (!nx) { console.log(`${hhmm(t.min)}: nothing left to send today.`); break; }
   if (nx.at - t.min > STAY) { console.log(`${hhmm(t.min)}: next is at ${hhmm(nx.at)}, more than ${STAY} min away. Leaving it to a later run.`); break; }
   const L = st.s.lease;
-  if (L && L.run !== me && L.until > Date.now()) { console.log(`${hhmm(t.min)}: run ${L.run} is already waiting for ${hhmm(nx.at)}.`); break; }
+  if (L && L.run !== me && L.until > now()) { console.log(`${hhmm(t.min)}: run ${L.run} is already waiting for ${hhmm(nx.at)}.`); break; }
   const ms = (nx.at - t.min) * 60000;
-  if (!L || L.run !== me || L.until < Date.now() + ms) {
-    st.s.lease = { run: me, until: Date.now() + ms + 120000 };
+  if (!L || L.run !== me || L.until < now() + ms) {
+    st.s.lease = { run: me, until: Math.round(now() + ms + 120000) };
     if (!(await save(st, `${hhmm(t.min)} run ${me} waits for ${hhmm(nx.at)}`))) continue;
   }
   console.log(`${hhmm(t.min)}: waiting ${Math.ceil(ms / 60000)} min for ${hhmm(nx.at)}.`);
-  await sleep(ms + 300);
+  await wait(ms + 300);
 }
 process.exit(ok ? 0 : 1);

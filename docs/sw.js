@@ -15,16 +15,23 @@ const saved = (key) => new Promise((res) => {
 });
 self.addEventListener("push", (e) => {
   let d = {};
-  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : "" }; }
-  const show = (title, body) => self.registration.showNotification(title, { body, icon: "icon-192.png", badge: "icon-192.png", tag: d.tag || "post", renotify: true, data: { url: "./" } });
-  if (d.kind !== "check") return e.waitUntil(show(d.title || "Time to post", d.body || ""));
+  try { d = (e.data ? e.data.json() : {}) || {}; } catch { try { d = { body: e.data ? e.data.text() : "" }; } catch { d = {}; } }
+  // Every push must end in a notification (an iPhone drops the subscription of an app that stays silent), so the plain
+  // one is the fallback for anything that goes wrong below.
+  const show = (title, body) => self.registration.showNotification(String(title || "Time to post"), { body: String(body || ""), icon: "icon-192.png", badge: "icon-192.png", tag: d.tag || "post", renotify: true, data: { url: "./" } });
+  if (d.kind !== "check") return e.waitUntil(show(d.title, d.body));
   // the follow-up: heavy when something for that round is still unticked, a short "done" when nothing is
   e.waitUntil((async () => {
-    const done = (await saved("posted-" + new Date().toLocaleDateString("en-CA"))) || {};
-    const missing = (d.apps || []).filter((a) => !done[d.hour + "|" + a]);
-    if (!missing.length) return show(`${d.which} done`, `All ${d.apps.length} posted. Nice.`);
-    const all = missing.length === d.apps.length;
-    return show(`STILL NOT POSTED: ${String(d.which).toLowerCase()}`, `${d.minutes} minutes gone and ${all ? "nothing is" : `${missing.length} still aren't`} ticked. ${missing.join(" · ")}. Post now.`);
+    try {
+      const apps = Array.isArray(d.apps) ? d.apps : [];
+      const done = (await saved("posted-" + new Date().toLocaleDateString("en-CA"))) || {};
+      const missing = apps.filter((a) => !done[d.hour + "|" + a]);
+      if (!apps.length) await show(d.title, d.body);
+      else if (!missing.length) await show(`${d.which} done`, `All ${apps.length} posted. Nice.`);
+      else await show(`STILL NOT POSTED: ${String(d.which).toLowerCase()}`, `${d.minutes} minutes gone and ${missing.length === apps.length ? "nothing is" : `${missing.length} still ${missing.length === 1 ? "isn't" : "aren't"}`} ticked. ${missing.join(" · ")}. Post now.`);
+    } catch { return show(d.title, d.body); }
+    // the follow-up takes the place of that round's first reminder in the list
+    try { if (d.replaces) for (const n of await self.registration.getNotifications({ tag: d.replaces })) n.close(); } catch { /* not every phone can */ }
   })());
 });
 self.addEventListener("notificationclick", (e) => {

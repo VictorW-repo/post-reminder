@@ -11,6 +11,7 @@ on:
         default: run
 permissions:
   contents: write              # the record of what was sent today is state.json on the "state" branch
+  actions: write               # once a day the run switches this timer "on" again, so GitHub's 60-day idle rule never stops it
 jobs:
   send:
     runs-on: ubuntu-latest
